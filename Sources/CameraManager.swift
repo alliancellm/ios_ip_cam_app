@@ -23,7 +23,7 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         Log.w("authStatus=\(AVCaptureDevice.authorizationStatus(for: .video).rawValue) (3=authorized) ios=\(UIDevice.current.systemVersion)")
         for d in AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera],
                                                    mediaType: .video, position: .unspecified).devices {
-            Log.w("device: \(d.localizedName) pos=\(d.position.rawValue) suspended=\(d.isSuspended) inUseByAnother=\(d.isInUseByAnotherApplication)")
+            Log.w("device: \(d.localizedName) pos=\(d.position.rawValue) suspended=\(d.isSuspended)")
         }
         AVCaptureDevice.requestAccess(for: .video) { ok in
             guard ok else { Status.lastError = "camera permission denied"; Log.w("camera permission denied"); return }
@@ -107,7 +107,7 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         s.startRunning()
         session = s
         lastFrame = Date()
-        Log.w("input format: \(dev.activeFormat) inUseByAnother=\(dev.isInUseByAnotherApplication)")
+        Log.w("input format: \(dev.activeFormat)")
         DispatchQueue.main.async { self.onSession?(s) }
         Log.w("session started preset=\(profile.preset.rawValue) fps=\(profile.fps) running=\(s.isRunning)")
     }

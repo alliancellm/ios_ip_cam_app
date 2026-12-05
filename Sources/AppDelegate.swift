@@ -1,4 +1,5 @@
 import UIKit
+import AVFoundation
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -18,12 +19,16 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
         app.isIdleTimerDisabled = true
         savedBrightness = UIScreen.main.brightness
-        UIScreen.main.brightness = 0
+        // TEŞHİS: parlaklık 0 yapılmıyor, önizleme görünüyor
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             UIScreen.main.brightness = self?.savedBrightness ?? 0.5
         }
-        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
-            UIScreen.main.brightness = 0
+        var preview: AVCaptureVideoPreviewLayer?
+        cam.onSession = { sess in
+            preview?.removeFromSuperlayer()
+            let l = AVCaptureVideoPreviewLayer(session: sess)
+            l.frame = vc.view.bounds; l.videoGravity = .resizeAspect
+            vc.view.layer.insertSublayer(l, at: 0); preview = l
         }
         cam.onFrame = { [rec, hls] sb in rec.append(sb); hls.append(sb) }
         store.start(); cam.start()

@@ -1,8 +1,11 @@
 import AVFoundation
+import UIKit
 
 final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
     private(set) var profile = Profile.hi
     var onFrame: ((CMSampleBuffer) -> Void)?
+    var onSession: ((AVCaptureSession) -> Void)?
+    private var dropCount = 0
     private let ctrlQ = DispatchQueue(label: "cam.ctrl")
     private let frameQ = DispatchQueue(label: "cam.frames")
     private var session: AVCaptureSession?
@@ -13,8 +16,15 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var frameCount = 0
     private var lastFPSRead = Date()
     private var watchdog: DispatchSourceTimer?
+    private var tickN = 0
+    private var totalFrames = 0
 
     func start() {
+        Log.w("authStatus=\(AVCaptureDevice.authorizationStatus(for: .video).rawValue) (3=authorized) ios=\(UIDevice.current.systemVersion)")
+        for d in AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera],
+                                                   mediaType: .video, position: .unspecified).devices {
+            Log.w("device: \(d.localizedName) pos=\(d.position.rawValue) suspended=\(d.isSuspended) inUseByAnother=\(d.isInUseByAnotherApplication)")
+        }
         AVCaptureDevice.requestAccess(for: .video) { ok in
             guard ok else { Status.lastError = "camera permission denied"; Log.w("camera permission denied"); return }
             self.ctrlQ.async { self.build() }
@@ -34,6 +44,10 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         t.schedule(deadline: .now() + 5, repeating: 5)
         t.setEventHandler { [weak self] in
             guard let s = self else { return }
+            if let ss = s.session {
+                s.tickN += 1
+                if s.tickN % 2 == 0 { Log.w("diag: running=\(ss.isRunning) interrupted=\(ss.isInterrupted) frames=\(s.totalFrames) drops=\(s.dropCount)") }
+            }
             if Date().timeIntervalSince(s.lastFrame) > 30 { s.scheduleRestart("watchdog: 30s no frames") }
         }
         t.resume(); watchdog = t
@@ -93,13 +107,20 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         s.startRunning()
         session = s
         lastFrame = Date()
+        Log.w("input format: \(dev.activeFormat) inUseByAnother=\(dev.isInUseByAnotherApplication)")
+        DispatchQueue.main.async { self.onSession?(s) }
         Log.w("session started preset=\(profile.preset.rawValue) fps=\(profile.fps) running=\(s.isRunning)")
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         lastFrame = Date()
-        lock.lock(); frameCount += 1; lock.unlock()
+        lock.lock(); frameCount += 1; totalFrames += 1; lock.unlock()
         if backoff > 1 { ctrlQ.async { self.backoff = 1 } }
         onFrame?(sampleBuffer)
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        dropCount += 1
+        if dropCount <= 3 { Log.w("frame dropped (reason attachment: \(CMGetAttachment(sampleBuffer, key: kCMSampleBufferAttachmentKey_DroppedFrameReason, attachmentModeOut: nil) as Any))") }
     }
 }

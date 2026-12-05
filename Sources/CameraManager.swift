@@ -17,6 +17,9 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private var lastFPSRead = Date()
     private var watchdog: DispatchSourceTimer?
     private var tickN = 0
+    private var firstFrameLogged = false
+    // /var/jb/var/camapp.opts içine boşlukla ayrılmış anahtarlar: orient framedur mainq bgra
+    private let opts: String = (try? String(contentsOfFile: "/var/jb/var/camapp.opts")) ?? ""
     private var totalFrames = 0
 
     func start() {
@@ -89,30 +92,36 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         }
         s.addInput(inp)
         let out = AVCaptureVideoDataOutput()
-        out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange]
+        let fmt = opts.contains("bgra") ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: fmt]
         out.alwaysDiscardsLateVideoFrames = true
-        out.setSampleBufferDelegate(self, queue: frameQ)
+        out.setSampleBufferDelegate(self, queue: opts.contains("mainq") ? DispatchQueue.main : frameQ)
         guard s.canAddOutput(out) else { s.commitConfiguration(); scheduleRestart("cannot add output"); return }
         s.addOutput(out)
         // DOĞRULA: ön kamera sensörü yatay gelir; yönü cihazda test et.
-        if let c = out.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = .landscapeRight }
+        if opts.contains("orient"), let c = out.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = .landscapeRight }
         s.commitConfiguration()
-        do {
+        if opts.contains("framedur") || profile.fps < 30 { do {
             try dev.lockForConfiguration()
             let d = CMTime(value: 1, timescale: CMTimeScale(profile.fps))
             dev.activeVideoMinFrameDuration = d
             dev.activeVideoMaxFrameDuration = d
             dev.unlockForConfiguration()
-        } catch { Log.w("lockForConfiguration failed: \(error)") }
+        } catch { Log.w("lockForConfiguration failed: \(error)") } }
         s.startRunning()
         session = s
         lastFrame = Date()
         Log.w("input format: \(dev.activeFormat)")
         DispatchQueue.main.async { self.onSession?(s) }
+        Log.w("opts=[\(opts)]")
+        ctrlQ.asyncAfter(deadline: .now() + 3) {
+            for o in s.outputs { for c in o.connections { Log.w("conn enabled=\(c.isEnabled) active=\(c.isActive) out=\(type(of: o))") } }
+        }
         Log.w("session started preset=\(profile.preset.rawValue) fps=\(profile.fps) running=\(s.isRunning)")
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        if !firstFrameLogged { firstFrameLogged = true; Log.w("didOutput: FIRST FRAME") }
         lastFrame = Date()
         lock.lock(); frameCount += 1; totalFrames += 1; lock.unlock()
         if backoff > 1 { ctrlQ.async { self.backoff = 1 } }

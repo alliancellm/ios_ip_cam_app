@@ -56,7 +56,7 @@ final class HLSWriter: NSObject, AVAssetWriterDelegate {
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: max(100, Settings.int("hls.kbps")) * 1000,
                 AVVideoMaxKeyFrameIntervalDurationKey: seg, // segment sınırı keyframe'e denk gelmeli
-                AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+                AVVideoProfileLevelKey: AVVideoProfileLevelH264MainAutoLevel,
                 AVVideoAllowFrameReorderingKey: false]]
         let inp = AVAssetWriterInput(mediaType: .video, outputSettings: settings,
                                      sourceFormatHint: CMSampleBufferGetFormatDescription(sb))

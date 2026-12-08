@@ -75,7 +75,6 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         session?.stopRunning(); session = nil
         let prof = profile
         let s = AVCaptureSession()
-        s.automaticallyConfiguresApplicationAudioSession = false  // ses yok
         s.beginConfiguration()
         s.sessionPreset = prof.preset
         guard let dev = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .front),
@@ -83,33 +82,22 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             s.commitConfiguration(); scheduleRestart("front camera/input unavailable"); return
         }
         s.addInput(inp)
+
         let out = AVCaptureVideoDataOutput()
-        let fmt = Settings.str("cam.pixfmt") == "bgra" ? kCVPixelFormatType_32BGRA : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
-        out.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: fmt]
         out.alwaysDiscardsLateVideoFrames = true
-        out.setSampleBufferDelegate(self, queue: Settings.bool("cam.mainq") ? DispatchQueue.main : frameQ)
-        guard s.canAddOutput(out) else { s.commitConfiguration(); scheduleRestart("cannot add output"); return }
-        s.addOutput(out)
-        if Settings.bool("cam.orient"), let c = out.connection(with: .video), c.isVideoOrientationSupported { c.videoOrientation = .landscapeRight }
-        s.commitConfiguration()
-        if Settings.bool("cam.framedur") || prof.fps < 30 {
-            do {
-                try dev.lockForConfiguration()
-                let d = CMTime(value: 1, timescale: CMTimeScale(prof.fps))
-                dev.activeVideoMinFrameDuration = d
-                dev.activeVideoMaxFrameDuration = d
-                dev.unlockForConfiguration()
-            } catch { Log.w("lockForConfiguration failed: \(error)") }
+        guard s.canAddOutput(out) else {
+            s.commitConfiguration(); scheduleRestart("cannot add output"); return
         }
+        s.addOutput(out)
+        out.setSampleBufferDelegate(self, queue: frameQ)
+
+        s.commitConfiguration()
         s.startRunning()
         session = s
         lastFrame = Date()
         firstFrameLogged = false
-        Log.w("session started preset=\(prof.preset.rawValue) fps=\(prof.fps) pix=\(Settings.str("cam.pixfmt")) mainq=\(Settings.bool("cam.mainq")) running=\(s.isRunning)")
+        Log.w("session started preset=\(prof.preset.rawValue) fps=\(prof.fps) running=\(s.isRunning)")
         DispatchQueue.main.async { self.onSession?(s) }
-        ctrlQ.asyncAfter(deadline: .now() + 3) {
-            for o in s.outputs { for c in o.connections { Log.w("conn enabled=\(c.isEnabled) active=\(c.isActive)") } }
-        }
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {

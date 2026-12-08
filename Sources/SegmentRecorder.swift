@@ -34,7 +34,7 @@ final class SegmentRecorder {
         let df = DateFormatter(); df.dateFormat = "yyyyMMdd_HHmmss"
         let name = "cam_\(df.string(from: Date())).mp4"
         let final = URL(fileURLWithPath: Config.recDir + "/" + name)
-        let tmp = URL(fileURLWithPath: Config.recDir + "/" + name + ".tmp")
+        let tmp = URL(fileURLWithPath: Config.recDir + "/tmp_" + name)
         do {
             // DOĞRULA: .tmp uzantısıyla fileType: .mp4 açıkça verildiği için çalışması beklenir.
             let wr = try AVAssetWriter(outputURL: tmp, fileType: .mp4)

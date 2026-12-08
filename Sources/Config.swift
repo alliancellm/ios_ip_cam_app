@@ -2,8 +2,8 @@ import Foundation
 import AVFoundation
 
 enum Config {
-    static var hlsDir: String { Settings.str("path.hls") }
-    static var recDir: String { Settings.str("path.rec") }
+    static var hlsDir: String { NSHomeDirectory() + "/Documents/hls" }
+    static var recDir: String { NSHomeDirectory() + "/Documents/recordings" }
     static var logDir: String { Settings.str("path.log") }
     static var maxDays: Int { Settings.int("store.days") }
     static var maxBytes: Int64 { Int64(Settings.int("store.gb")) * 1_073_741_824 }

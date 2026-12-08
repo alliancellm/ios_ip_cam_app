@@ -7,33 +7,92 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     let cam = CameraManager(), rec = SegmentRecorder(), hls = HLSWriter(), store = StorageManager()
     var reporter: StatusReporter!
     var savedBrightness: CGFloat = 0.5
+    var recOn = true, hlsOn = true
+    var preview: AVCaptureVideoPreviewLayer?
+    let vc = UIViewController()
+    let stat = UILabel()
+    var dimTimer: Timer?
 
     func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         Config.ensureDirs()
-        Log.w("=== launch ===")
+        Log.w("=== launch === log=\(Log.path)")
         let w = UIWindow(frame: UIScreen.main.bounds)
-        let vc = UIViewController(); vc.view.backgroundColor = .black
-        let l = UILabel(frame: vc.view.bounds); l.text = "CamApp"; l.textColor = UIColor(white: 0.15, alpha: 1)
-        l.textAlignment = .center; vc.view.addSubview(l)
+        vc.view.backgroundColor = .black
+        stat.frame = CGRect(x: 10, y: 50, width: vc.view.bounds.width - 20, height: 90)
+        stat.numberOfLines = 0; stat.textColor = .green
+        stat.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        stat.autoresizingMask = [.flexibleWidth]
+        vc.view.addSubview(stat)
+        let gear = UIButton(type: .system)
+        gear.setTitle("⚙ Ayarlar", for: .normal)
+        gear.backgroundColor = UIColor(white: 0.2, alpha: 0.8)
+        gear.layer.cornerRadius = 8
+        gear.frame = CGRect(x: vc.view.bounds.width - 120, y: vc.view.bounds.height - 70, width: 110, height: 44)
+        gear.autoresizingMask = [.flexibleLeftMargin, .flexibleTopMargin]
+        gear.addTarget(self, action: #selector(openSettings), for: .touchUpInside)
+        vc.view.addSubview(gear)
+        vc.view.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(wake)))
         w.rootViewController = vc; w.makeKeyAndVisible(); window = w
 
-        app.isIdleTimerDisabled = true
         savedBrightness = UIScreen.main.brightness
-        // TEŞHİS: parlaklık 0 yapılmıyor, önizleme görünüyor
         NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
             UIScreen.main.brightness = self?.savedBrightness ?? 0.5
         }
-        var preview: AVCaptureVideoPreviewLayer?
-        cam.onSession = { sess in
-            preview?.removeFromSuperlayer()
-            let l = AVCaptureVideoPreviewLayer(session: sess)
-            l.frame = vc.view.bounds; l.videoGravity = .resizeAspect
-            vc.view.layer.insertSublayer(l, at: 0); preview = l
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.applyDim()
         }
-        cam.onFrame = { [rec, hls] sb in rec.append(sb); hls.append(sb) }
+        cam.onSession = { [weak self] sess in self?.attachPreview(sess) }
+        cam.onFrame = { [weak self] sb in
+            guard let s = self else { return }
+            if s.recOn { s.rec.append(sb) }
+            if s.hlsOn { s.hls.append(sb) }
+        }
+        applyFlags()
         store.start(); cam.start()
         reporter = StatusReporter(cam: cam, rec: rec, hls: hls); reporter.start()
+        Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let s = self else { return }
+            let p = s.cam.profile
+            s.stat.text = "frames=\(s.cam.totalFrames) drops=\(s.cam.dropCount)\n\(p.w)x\(p.h)@\(p.fps)\nlog=\(Log.path)\nrec=\(s.rec.currentFile)"
+        }
         return true
+    }
+
+    func attachPreview(_ sess: AVCaptureSession) {
+        preview?.removeFromSuperlayer(); preview = nil
+        guard Settings.bool("cam.preview") else { return }
+        let l = AVCaptureVideoPreviewLayer(session: sess)
+        l.frame = vc.view.bounds; l.videoGravity = .resizeAspect
+        vc.view.layer.insertSublayer(l, at: 0); preview = l
+    }
+
+    func applyFlags() {
+        recOn = Settings.bool("rec.enabled"); hlsOn = Settings.bool("hls.enabled")
+        UIApplication.shared.isIdleTimerDisabled = Settings.bool("pwr.idle")
+        applyDim()
+    }
+    func applyDim() { UIScreen.main.brightness = Settings.bool("pwr.dim") ? 0 : savedBrightness }
+
+    @objc func wake() {
+        UIScreen.main.brightness = savedBrightness
+        dimTimer?.invalidate()
+        if Settings.bool("pwr.dim") { dimTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: false) { [weak self] _ in self?.applyDim() } }
+    }
+
+    @objc func openSettings() {
+        UIScreen.main.brightness = savedBrightness
+        let s = SettingsViewController()
+        s.onApply = { [weak self] in self?.applyAll() }
+        let nav = UINavigationController(rootViewController: s)
+        nav.presentationController?.delegate = nil
+        vc.present(nav, animated: true)
+    }
+
+    func applyAll() {
+        Config.ensureDirs()
+        applyFlags()
+        cam.reload(); rec.restart(); hls.restart()
+        Log.w("settings applied")
     }
 
     func applicationWillTerminate(_ app: UIApplication) { UIScreen.main.brightness = savedBrightness }

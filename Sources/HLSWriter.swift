@@ -11,6 +11,7 @@ final class HLSWriter: NSObject, AVAssetWriterDelegate {
     private var segs: [(name: String, dur: Double)] = []
     private var mediaSeq = 0, discSeq = 0, counter = 0, epoch = 0
     private var initName = ""
+    private var win = 6
     private(set) var lastSegmentAt = Date.distantPast
     private(set) var bytesOut = 0
     private let lock = NSLock()
@@ -18,6 +19,7 @@ final class HLSWriter: NSObject, AVAssetWriterDelegate {
     func takeBytes() -> Int { lock.lock(); defer { lock.unlock() }; let b = bytesOut; bytesOut = 0; return b }
 
     func append(_ sb: CMSampleBuffer) { q.async { self.handle(sb) } }
+    func restart() { q.async { self.reset() } }
 
     private func handle(_ sb: CMSampleBuffer) {
         guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
@@ -41,17 +43,19 @@ final class HLSWriter: NSObject, AVAssetWriterDelegate {
     }
 
     private func begin(_ sb: CMSampleBuffer, _ w: Int, _ h: Int, _ pts: CMTime) {
+        win = max(3, Settings.int("hls.window"))
+        let seg = Double(max(1, Settings.int("hls.segsec")))
         epoch += 1; initName = "init_\(epoch).mp4"
         let wr = AVAssetWriter(contentType: UTType(AVFileType.mp4.rawValue)!)
         wr.outputFileTypeProfile = .mpeg4AppleHLS
-        wr.preferredOutputSegmentInterval = CMTime(seconds: 2, preferredTimescale: 1)
+        wr.preferredOutputSegmentInterval = CMTime(seconds: seg, preferredTimescale: 1)
         wr.initialSegmentStartTime = pts
         wr.delegate = self
         let settings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
             AVVideoCompressionPropertiesKey: [
-                AVVideoAverageBitRateKey: 1_200_000,
-                AVVideoMaxKeyFrameIntervalDurationKey: 2.0, // segment sınırı keyframe'e denk gelmeli
+                AVVideoAverageBitRateKey: max(100, Settings.int("hls.kbps")) * 1000,
+                AVVideoMaxKeyFrameIntervalDurationKey: seg, // segment sınırı keyframe'e denk gelmeli
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoAllowFrameReorderingKey: false]]
         let inp = AVAssetWriterInput(mediaType: .video, outputSettings: settings,
@@ -78,7 +82,7 @@ final class HLSWriter: NSObject, AVAssetWriterDelegate {
             do { try segmentData.write(to: URL(fileURLWithPath: Config.hlsDir + "/" + name), options: .atomic) }
             catch { Status.lastError = "hls write: \(error)"; Log.w(Status.lastError); return }
             self.segs.append((name, dur))
-            while self.segs.count > 6 {
+            while self.segs.count > self.win {
                 let old = self.segs.removeFirst(); self.mediaSeq += 1
                 try? FileManager.default.removeItem(atPath: Config.hlsDir + "/" + old.name)
             }

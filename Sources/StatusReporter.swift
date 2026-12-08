@@ -44,10 +44,10 @@ final class StatusReporter {
         Log.w("fps=\(String(format: "%.1f", fps)) hls=\(Int(kbps))kbps thermal=\(tn) batt=\(Int(dev.batteryLevel * 100))% \(bs) free=\(fi.free / 1_048_576)MB")
         if thermal.rawValue >= ProcessInfo.ThermalState.serious.rawValue {
             coolSince = nil
-            if !low { low = true; cam.apply(.lo) }
+            if Settings.bool("pwr.thermal") && !low { low = true; cam.apply(.lo) }
         } else if low {
             if coolSince == nil { coolSince = Date() }
-            if Date().timeIntervalSince(coolSince!) > 600 && thermal == .nominal { low = false; cam.apply(.hi) }
+            if Date().timeIntervalSince(coolSince!) > 600 && thermal == .nominal { low = false; cam.apply(nil) }
         }
     }
 }

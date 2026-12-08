@@ -8,18 +8,21 @@ final class SegmentRecorder {
     private var dims = (0, 0)
     private var tmpURL: URL?, finalURL: URL?
     private(set) var currentFile = ""
+    private var segLen = 60.0, lastPTS = CMTime.zero
 
     func append(_ sb: CMSampleBuffer) { q.async { self.handle(sb) } }
+    func restart() { q.async { if self.writer != nil { self.finish(at: self.lastPTS) } } }
 
     private func handle(_ sb: CMSampleBuffer) {
         guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
         let w = CVPixelBufferGetWidth(pb), h = CVPixelBufferGetHeight(pb)
         let pts = CMSampleBufferGetPresentationTimeStamp(sb)
+        lastPTS = pts
         if let wr = writer, wr.status == .failed {
             Status.lastError = "rec writer failed: \(wr.error?.localizedDescription ?? "?")"
             Log.w(Status.lastError); finish(at: pts); 
         }
-        if writer == nil || dims.0 != w || dims.1 != h || CMTimeGetSeconds(pts - startPTS) >= Config.segmentSeconds {
+        if writer == nil || dims.0 != w || dims.1 != h || CMTimeGetSeconds(pts - startPTS) >= segLen {
             finish(at: pts)
             begin(sb, w, h, pts)
         }
@@ -27,6 +30,7 @@ final class SegmentRecorder {
     }
 
     private func begin(_ sb: CMSampleBuffer, _ w: Int, _ h: Int, _ pts: CMTime) {
+        segLen = Double(max(5, Settings.int("rec.segsec")))
         let df = DateFormatter(); df.dateFormat = "yyyyMMdd_HHmmss"
         let name = "cam_\(df.string(from: Date())).mp4"
         let final = URL(fileURLWithPath: Config.recDir + "/" + name)
@@ -35,13 +39,11 @@ final class SegmentRecorder {
             // DOĞRULA: .tmp uzantısıyla fileType: .mp4 açıkça verildiği için çalışması beklenir.
             let wr = try AVAssetWriter(outputURL: tmp, fileType: .mp4)
             wr.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 1) // çökmede kurtarılabilir
-            let fps = max(1, Int(Config.segmentSeconds > 0 ? 30 : 30))
-            _ = fps
             let settings: [String: Any] = [
                 AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: w, AVVideoHeightKey: h,
                 AVVideoCompressionPropertiesKey: [
-                    AVVideoAverageBitRateKey: 1_200_000,
-                    AVVideoMaxKeyFrameIntervalDurationKey: 2.0,
+                    AVVideoAverageBitRateKey: max(100, Settings.int("rec.kbps")) * 1000,
+                    AVVideoMaxKeyFrameIntervalDurationKey: Double(max(1, Settings.int("rec.keyint"))),
                     AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                     AVVideoAllowFrameReorderingKey: false]]
             let inp = AVAssetWriterInput(mediaType: .video, outputSettings: settings,

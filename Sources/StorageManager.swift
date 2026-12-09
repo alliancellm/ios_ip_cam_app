@@ -2,52 +2,55 @@ import Foundation
 
 final class StorageManager {
     private var timer: DispatchSourceTimer?
-    private let q = DispatchQueue(label: "storage")
+    private let q = DispatchQueue(label: "storage", qos: .utility)
 
     func start() {
         recoverStaleTmp()
         let t = DispatchSource.makeTimerSource(queue: q)
-        t.schedule(deadline: .now() + 10, repeating: 300)
+        t.schedule(deadline: .now() + 30, repeating: 900)   // 15 dk; binlerce dosyada her 5 dk taramak pahalıydı
         t.setEventHandler { [weak self] in self?.cleanup() }
         t.resume(); timer = t
     }
 
     static func freeInfo() -> (free: Int64, total: Int64) {
         let a = try? FileManager.default.attributesOfFileSystem(forPath: Config.recDir)
-        return ((a?[.systemFreeSize] as? Int64) ?? 0, (a?[.systemSize] as? Int64) ?? 1)
+        return ((a?[.systemFreeSize] as? Int64) ?? 0, max(1, (a?[.systemSize] as? Int64) ?? 1))
     }
 
-    // Önceki çalışmadan kalan .tmp dosyalarını (fragmentli MP4) kurtarmayı dener. DOĞRULA: oynatılabilirlik.
+    /// Dosya adları cam_yyyyMMdd_HHmmss olduğundan alfabetik sıra = kronolojik sıra; yaş için stat gerekmez.
+    static func cutoffName(days: Int) -> String {
+        let df = DateFormatter(); df.dateFormat = "yyyyMMdd_HHmmss"
+        return "cam_" + df.string(from: Date().addingTimeInterval(-Double(days) * 86400))
+    }
+
+    // Çökme/kapanma sonrası kalan tmp_ dosyaları (fMP4 olduğundan kısmen oynatılabilir) kurtarılır.
     private func recoverStaleTmp() {
         let fm = FileManager.default
-        for f in (try? fm.contentsOfDirectory(atPath: Config.recDir)) ?? [] where f.hasSuffix(".mp4.tmp") {
-            let src = Config.recDir + "/" + f
-            try? fm.moveItem(atPath: src, toPath: String(src.dropLast(4)))
+        for f in (try? fm.contentsOfDirectory(atPath: Config.recDir)) ?? [] where f.hasPrefix("tmp_") && f.hasSuffix(".mp4") {
+            try? fm.moveItem(atPath: Config.recDir + "/" + f, toPath: Config.recDir + "/" + String(f.dropFirst(4)))
         }
     }
 
     func cleanup() {
         let fm = FileManager.default
-        var files: [(path: String, date: Date, size: Int64)] = []
-        for f in (try? fm.contentsOfDirectory(atPath: Config.recDir)) ?? [] where f.hasSuffix(".mp4") {
-            let p = Config.recDir + "/" + f
-            if let a = try? fm.attributesOfItem(atPath: p) {
-                files.append((p, (a[.modificationDate] as? Date) ?? Date(), (a[.size] as? Int64) ?? 0))
-            }
+        let url = URL(fileURLWithPath: Config.recDir)
+        guard let items = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.fileSizeKey], options: [.skipsHiddenFiles]) else { return }
+        var files = items.filter { $0.pathExtension == "mp4" && !$0.lastPathComponent.hasPrefix("tmp_") }
+            .map { (url: $0, size: Int64((try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)) }
+        files.sort { $0.url.lastPathComponent < $1.url.lastPathComponent }
+        var total = files.reduce(Int64(0)) { $0 + $1.size }
+        var i = 0
+        func drop(_ why: String) {
+            try? fm.removeItem(at: files[i].url); total -= files[i].size
+            Log.w("deleted (\(why)) \(files[i].url.lastPathComponent)"); i += 1
         }
-        files.sort { $0.date < $1.date }
-        func drop(_ i: Int, _ why: String) { try? fm.removeItem(atPath: files[i].path); Log.w("deleted (\(why)) \(files[i].path)") }
-        var removed = Set<Int>()
-        let cutoff = Date().addingTimeInterval(-Double(Config.maxDays) * 86400)
-        for (i, f) in files.enumerated() where f.date < cutoff { drop(i, "age"); removed.insert(i) }
-        var total = files.enumerated().filter { !removed.contains($0.offset) }.reduce(Int64(0)) { $0 + $1.element.size }
-        for (i, f) in files.enumerated() where !removed.contains(i) && total > Config.maxBytes {
-            drop(i, "quota"); removed.insert(i); total -= f.size
-        }
+        let cut = StorageManager.cutoffName(days: Config.maxDays)
+        while i < files.count, files[i].url.lastPathComponent < cut { drop("age") }
+        while i < files.count, total > Config.maxBytes { drop("quota") }
         var fi = StorageManager.freeInfo()
         if Double(fi.free) / Double(fi.total) < 0.10 {
-            for (i, _) in files.enumerated() where !removed.contains(i) && i < files.count - 2 {
-                drop(i, "low disk"); removed.insert(i)
+            while i < files.count - 2 {
+                drop("low disk")
                 fi = StorageManager.freeInfo()
                 if Double(fi.free) / Double(fi.total) >= 0.12 { break }
             }

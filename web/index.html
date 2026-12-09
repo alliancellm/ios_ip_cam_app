@@ -1,30 +1,75 @@
 <!doctype html><html lang="tr"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kamera</title>
-<style>body{font:14px system-ui;margin:0;background:#111;color:#eee}header,section{padding:10px}
-video{width:100%;max-height:70vh;background:#000}.c{display:inline-block;padding:3px 8px;margin:2px;border-radius:10px;background:#333}
-.ok{background:#1d6b2e}.bad{background:#8b2222}li{padding:6px 0;list-style:none}a{color:#7ab7ff;margin-right:10px}</style></head><body>
-<header><div id="st"></div></header>
-<video id="v" controls muted autoplay playsinline></video>
-<section><b>Kayıtlar</b><ul id="rec"></ul></section>
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Kamera Paneli</title>
+<style>
+:root{color-scheme:dark;--bg:#0f1115;--card:#181b21;--line:#2a2f38;--tx:#e6e8ec;--mut:#8b93a1;--ac:#4c9aff}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+header{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 10px;z-index:5}
+#chips{display:flex;flex-wrap:wrap;gap:4px}.c{padding:3px 9px;border-radius:12px;background:#262b33;font-size:12px}
+.ok{background:#1d6b2e}.bad{background:#8b2222}
+nav{display:flex;gap:6px;margin-top:8px}nav button{flex:1;padding:8px;border:0;border-radius:8px;background:var(--card);color:var(--mut)}
+nav button.on{background:var(--ac);color:#fff}
+main{padding:10px;max-width:960px;margin:auto}section[hidden]{display:none}
+video{width:100%;max-height:68vh;background:#000;border-radius:10px}
+.row{display:flex;gap:10px;align-items:center;padding:9px 6px;border-bottom:1px solid var(--line)}.row .n{flex:1}
+a{color:var(--ac);text-decoration:none}button.b{padding:8px 12px;border:0;border-radius:8px;background:var(--card);color:var(--tx);border:1px solid var(--line)}
+button.p{background:var(--ac);border-color:var(--ac)}button.d{background:#7a2222;border-color:#7a2222}
+.bar{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}input,select{background:var(--card);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:6px;max-width:55%}
+h3{margin:18px 0 4px;color:var(--mut);font-size:12px;text-transform:uppercase}.set{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.set small{display:block;color:var(--mut)}#log{background:#000;padding:8px;border-radius:8px;height:65vh;overflow:auto;font:11px monospace;white-space:pre-wrap}
+#sys{color:var(--mut);font-size:12px;margin-top:8px}#toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:#222;padding:10px 16px;border-radius:8px;opacity:0;transition:.2s;pointer-events:none}#toast.on{opacity:1}
+</style></head><body>
+<header><div id="chips"></div>
+<nav id="tabs"><button data-t="live">Canlı</button><button data-t="rec">Kayıtlar</button><button data-t="set">Ayarlar</button><button data-t="log">Log</button></nav></header>
+<main>
+<section id="t-live"><video id="v" controls muted autoplay playsinline></video><div id="sys"></div></section>
+<section id="t-rec" hidden><video id="pv" controls playsinline style="max-height:40vh"></video>
+ <div class="bar"><button class="b d" id="delsel">Seçilileri sil</button><span><input id="days" type="number" value="7" style="width:60px"> günden eskileri</span><button class="b d" id="delold">Sil</button></div>
+ <div id="list"></div>
+ <div class="bar"><button class="b" id="prev">‹</button><span id="pg"></span><button class="b" id="next">›</button></div></section>
+<section id="t-set" hidden><div id="form"></div>
+ <div class="bar"><button class="b" id="save">Kaydet</button><button class="b p" id="apply">Kaydet ve uygula</button><button class="b d" id="reset">Varsayılanlar</button></div></section>
+<section id="t-log" hidden><pre id="log"></pre></section>
+</main><div id="toast"></div>
 <script src="hls.min.js"></script>
 <script>
-const v=document.getElementById('v'),src='/hls/stream.m3u8';
-function live(){ if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=src;v.play().catch(()=>{});}
- else if(window.Hls&&Hls.isSupported()){const h=new Hls({liveSyncDurationCount:2});h.loadSource(src);h.attachMedia(v);
-  h.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)setTimeout(live,3000)});} }
-live();
-function chip(t,c){return `<span class="c ${c||''}">${t}</span>`}
-async function status(){ const el=document.getElementById('st');
- try{const s=await (await fetch('/hls/status.json',{cache:'no-store'})).json();
-  const fresh=Date.now()/1000-s.ts<20;
-  el.innerHTML=chip(fresh&&s.live?'CANLI':'ÇEVRİMDIŞI',fresh&&s.live?'ok':'bad')+chip(s.recording?'kayıt':'kayıt yok',s.recording?'ok':'bad')
-   +chip(s.fps+' fps')+chip(s.profile)+chip('pil %'+s.batteryLevel+' '+s.batteryState)+chip('ısı '+s.thermal,s.thermal!='nominal'&&s.thermal!='fair'?'bad':'')
-   +chip('disk %'+s.diskFreePct+' boş')+(s.lastError?chip(s.lastError,'bad'):'');
- }catch(e){el.innerHTML=chip('durum okunamadı','bad')} }
-async function recs(){ try{const l=await (await fetch('/recordings/cam/',{cache:'no-store'})).json();
-  l.filter(f=>f.name.endsWith('.mp4')).sort((a,b)=>b.name.localeCompare(a.name)).slice(0,200);
-  document.getElementById('rec').innerHTML=l.filter(f=>f.name.endsWith('.mp4')).sort((a,b)=>b.name.localeCompare(a.name)).slice(0,200)
-   .map(f=>`<li>${f.name} (${(f.size/1048576).toFixed(1)} MB) <a href="#" onclick="v.src='/recordings/cam/${f.name}';v.play();return false">oynat</a><a href="/recordings/cam/${f.name}" download>indir</a></li>`).join('');
- }catch(e){} }
-status();recs();setInterval(status,5000);setInterval(recs,60000);
+const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
+const api=(p,o)=>fetch('/api/'+p,o).then(r=>(r.headers.get('content-type')||'').includes('json')?r.json():r.text());
+const post=(p,b)=>api(p,{method:'POST',body:JSON.stringify(b||{})});
+const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('on');setTimeout(()=>t.classList.remove('on'),2500)};
+const chip=(t,c)=>`<span class="c ${c||''}">${t}</span>`;
+let tab='live',hls=null,off=0;const SRC='/hls/stream.m3u8';
+function startLive(){stopLive();const v=$('#v');
+ if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=SRC;v.play().catch(()=>{})}
+ else if(window.Hls&&Hls.isSupported()){hls=new Hls({liveSyncDurationCount:2,maxBufferLength:10,backBufferLength:5});hls.loadSource(SRC);hls.attachMedia(v);
+  hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal){stopLive();setTimeout(()=>tab==='live'&&!document.hidden&&startLive(),3000)}})}}
+function stopLive(){if(hls){hls.destroy();hls=null}const v=$('#v');v.pause();v.removeAttribute('src');v.load()}
+async function status(){try{const s=await api('status');const ok=Date.now()/1000-s.ts<20&&s.live;
+ $('#chips').innerHTML=chip(ok?'CANLI':'ÇEVRİMDIŞI',ok?'ok':'bad')+chip(s.recording?'● kayıt':'kayıt yok',s.recording?'ok':'bad')+chip(s.fps+' fps')+chip(s.hlsKbps+' kbps')+chip(s.profile)
+  +chip('pil %'+s.batteryLevel+' '+s.batteryState)+chip('ısı '+s.thermal,/serious|critical/.test(s.thermal)?'bad':'')+chip('disk %'+s.diskFreePct+' boş',s.diskFreePct<10?'bad':'')+(s.lastError?chip(s.lastError,'bad'):'');
+ $('#sys').textContent=`mod: ${s.recMode} • dosya: ${s.currentFile||'-'} • ${s.updated}`}catch(e){$('#chips').innerHTML=chip('API yok','bad')}}
+const fmt=n=>{const m=n.match(/cam_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)/);return m?`${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}`:n};
+async function loadRec(){const r=await api(`recordings?limit=50&offset=${off}`);
+ $('#list').innerHTML=r.files.map(f=>`<label class="row"><input type="checkbox" value="${f.name}"><span class="n">${fmt(f.name)}</span><span>${(f.size/1048576).toFixed(1)} MB</span><a href="#" data-p="${f.name}">oynat</a><a href="/recordings/${f.name}" download>indir</a></label>`).join('')||'<p>Kayıt yok</p>';
+ $('#pg').textContent=`${r.total?off+1:0}–${Math.min(off+50,r.total)} / ${r.total}`;$('#prev').disabled=off==0;$('#next').disabled=off+50>=r.total}
+$('#list').onclick=e=>{const n=e.target.dataset.p;if(n){e.preventDefault();const p=$('#pv');p.src='/recordings/'+n;p.play();scrollTo(0,0)}};
+$('#prev').onclick=()=>{off=Math.max(0,off-50);loadRec()};$('#next').onclick=()=>{off+=50;loadRec()};
+$('#delsel').onclick=async()=>{const names=[...$$('#list input:checked')].map(i=>i.value);if(!names.length||!confirm(names.length+' kayıt silinsin mi?'))return;const r=await post('recordings/delete',{names});toast(r.deleted+' silindi');loadRec()};
+$('#delold').onclick=async()=>{const d=+$('#days').value;if(!confirm(d+' günden eski tüm kayıtlar silinsin mi?'))return;const r=await post('recordings/delete',{olderThanDays:d});toast(r.deleted+' silindi');off=0;loadRec()};
+async function loadSet(){const secs=await api('settings');$('#form').innerHTML=secs.map(s=>`<h3>${s.title}</h3>`+s.items.map(i=>{let c;
+ if(i.type==='bool')c=`<input type="checkbox" data-k="${i.key}" data-t="bool" ${i.value?'checked':''}>`;
+ else if(i.type==='choice')c=`<select data-k="${i.key}" data-t="text">${i.choices.map(o=>`<option ${o===i.value?'selected':''}>${o}</option>`).join('')}</select>`;
+ else c=`<input data-k="${i.key}" data-t="${i.type}" value="${i.value}" ${i.type==='int'?'type="number"':''}>`;
+ return `<label class="set"><span>${i.title}<small>${i.note||''}</small></span>${c}</label>`}).join('')).join('')}
+const collect=()=>{const o={};$$('#form [data-k]').forEach(e=>{const t=e.dataset.t;o[e.dataset.k]=t==='bool'?e.checked:t==='int'?parseInt(e.value)||0:e.value});return o};
+$('#save').onclick=async()=>{await post('settings',collect());toast('Kaydedildi')};
+$('#apply').onclick=async()=>{await post('settings',collect());await post('apply');toast('Uygulandı, kamera yeniden başlıyor')};
+$('#reset').onclick=async()=>{if(confirm('Tüm ayarlar varsayılana dönsün mü?')){await post('reset');loadSet()}};
+async function loadLog(){const t=await api('log?n=300'),p=$('#log'),end=p.scrollTop+p.clientHeight>=p.scrollHeight-20;p.textContent=t;if(end)p.scrollTop=p.scrollHeight}
+const load={live:startLive,rec:loadRec,set:loadSet,log:loadLog};
+function show(t){if(tab==='live'&&t!=='live')stopLive();tab=t;['live','rec','set','log'].forEach(x=>$('#t-'+x).hidden=x!==t);
+ $$('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));load[t]()}
+$$('#tabs button').forEach(b=>b.onclick=()=>show(b.dataset.t));
+setInterval(()=>{if(document.hidden)return;status();if(tab==='log')loadLog()},5000);
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(tab==='live')stopLive()}else{status();if(tab==='live')startLive()}});
+status();show('live');
 </script></body></html>

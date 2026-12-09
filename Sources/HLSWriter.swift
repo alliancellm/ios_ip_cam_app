@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 // DOĞRULA: AVAssetWriter(contentType:), outputFileTypeProfile=.mpeg4AppleHLS, preferredOutputSegmentInterval,
 // AVAssetWriterDelegate segment API'si iOS 14.0+ olarak belgelenmiştir; iOS 15.8'de cihazda test et.
 final class HLSWriter: NSObject, AVAssetWriterDelegate {
-    private let q = DispatchQueue(label: "hls")
+    private let q = DispatchQueue(label: "hls", qos: .userInitiated)
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
     private var dims = (0, 0)
@@ -15,6 +15,15 @@ final class HLSWriter: NSObject, AVAssetWriterDelegate {
     private(set) var lastSegmentAt = Date.distantPast
     private(set) var bytesOut = 0
     private let lock = NSLock()
+    private var writeHLS = true
+    private var sink: FragmentRecorder?
+
+    func configure(writeHLS: Bool, sink: FragmentRecorder?) {
+        q.async {
+            self.writeHLS = writeHLS
+            if self.sink !== sink { self.sink?.closeFile(); self.sink = sink }
+        }
+    }
 
     func takeBytes() -> Int { lock.lock(); defer { lock.unlock() }; let b = bytesOut; bytesOut = 0; return b }
 
@@ -34,6 +43,7 @@ final class HLSWriter: NSObject, AVAssetWriterDelegate {
     }
 
     private func reset() {
+        sink?.closeFile()
         if let wr = writer, wr.status == .writing { input?.markAsFinished(); wr.cancelWriting() }
         writer = nil; input = nil
         mediaSeq += segs.count; discSeq += 1
@@ -74,10 +84,13 @@ final class HLSWriter: NSObject, AVAssetWriterDelegate {
         q.async {
             lock_bytes: do { self.lock.lock(); self.bytesOut += segmentData.count; self.lock.unlock() }
             if segmentType == .initialization {
-                try? segmentData.write(to: URL(fileURLWithPath: Config.hlsDir + "/" + self.initName), options: .atomic)
+                self.sink?.gotInit(segmentData)
+                if self.writeHLS { try? segmentData.write(to: URL(fileURLWithPath: Config.hlsDir + "/" + self.initName), options: .atomic) }
                 return
             }
             let dur = segmentReport?.trackReports.first.map { CMTimeGetSeconds($0.duration) } ?? 2.0
+            self.sink?.gotSegment(segmentData, dur: dur)
+            guard self.writeHLS else { return }
             let name = "seg_\(self.counter).m4s"; self.counter += 1
             do { try segmentData.write(to: URL(fileURLWithPath: Config.hlsDir + "/" + name), options: .atomic) }
             catch { Status.lastError = "hls write: \(error)"; Log.w(Status.lastError); return }

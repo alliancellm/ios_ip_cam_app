@@ -1,13 +1,14 @@
 import UIKit
 
 final class StatusReporter {
-    private let cam: CameraManager, rec: SegmentRecorder, hls: HLSWriter
+    private let cam: CameraManager, hls: HLSWriter, recName: () -> String
+    private static let iso = ISO8601DateFormatter()
     private var timer: DispatchSourceTimer?
     private var n = 0, fps = 0.0, kbps = 0.0
     private var coolSince: Date?
     private var low = false
 
-    init(cam: CameraManager, rec: SegmentRecorder, hls: HLSWriter) { self.cam = cam; self.rec = rec; self.hls = hls }
+    init(cam: CameraManager, hls: HLSWriter, recName: @escaping () -> String) { self.cam = cam; self.hls = hls; self.recName = recName }
 
     func start() {
         DispatchQueue.main.async { UIDevice.current.isBatteryMonitoringEnabled = true }
@@ -28,9 +29,9 @@ final class StatusReporter {
         let fi = StorageManager.freeInfo()
         let live = Date().timeIntervalSince(hls.lastSegmentAt) < 10
         let json: [String: Any] = [
-            "updated": ISO8601DateFormatter().string(from: Date()),
+            "updated": StatusReporter.iso.string(from: Date()),
             "ts": Int(Date().timeIntervalSince1970),
-            "live": live, "recording": !rec.currentFile.isEmpty, "currentFile": rec.currentFile,
+            "live": live, "recording": !recName().isEmpty, "currentFile": recName(), "docRoot": NSHomeDirectory() + "/Documents", "recMode": Settings.str("rec.mode"),
             "fps": (fps * 10).rounded() / 10, "hlsKbps": Int(kbps),
             "diskFreeBytes": fi.free, "diskFreePct": Int(100 * Double(fi.free) / Double(fi.total)),
             "batteryLevel": Int(dev.batteryLevel * 100), "batteryState": bs,

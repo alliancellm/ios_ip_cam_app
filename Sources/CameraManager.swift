@@ -9,7 +9,7 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
     private(set) var dropCount = 0
     private(set) var totalFrames = 0
     private let ctrlQ = DispatchQueue(label: "cam.ctrl")
-    private let frameQ = DispatchQueue(label: "cam.frames")
+    private let frameQ = DispatchQueue(label: "cam.frames", qos: .userInitiated)
     private var session: AVCaptureSession?
     private var lastFrame = Date()
     private var backoff = 1.0
@@ -41,7 +41,7 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
             guard let s = self else { return }
             if let ss = s.session {
                 s.tickN += 1
-                if s.tickN % 2 == 0 { Log.w("diag: running=\(ss.isRunning) interrupted=\(ss.isInterrupted) frames=\(s.totalFrames) drops=\(s.dropCount)") }
+                if s.tickN % 12 == 0 { Log.w("diag: running=\(ss.isRunning) interrupted=\(ss.isInterrupted) frames=\(s.totalFrames) drops=\(s.dropCount)") }
             }
             if Date().timeIntervalSince(s.lastFrame) > Double(max(5, Settings.int("cam.watchdog"))) { s.scheduleRestart("watchdog: no frames") }
         }
@@ -92,6 +92,14 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         out.setSampleBufferDelegate(self, queue: frameQ)
 
         s.commitConfiguration()
+        if prof.fps < 30 {
+            do {
+                try dev.lockForConfiguration()
+                let d = CMTime(value: 1, timescale: CMTimeScale(prof.fps))
+                dev.activeVideoMinFrameDuration = d; dev.activeVideoMaxFrameDuration = d
+                dev.unlockForConfiguration()
+            } catch { Log.w("lockForConfiguration failed: \(error)") }
+        }
         s.startRunning()
         session = s
         lastFrame = Date()

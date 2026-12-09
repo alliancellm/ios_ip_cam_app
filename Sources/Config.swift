@@ -4,7 +4,7 @@ import AVFoundation
 enum Config {
     static var hlsDir: String { NSHomeDirectory() + "/Documents/hls" }
     static var recDir: String { NSHomeDirectory() + "/Documents/recordings" }
-    static var logDir: String { Settings.str("path.log") }
+    static var logDir: String { NSHomeDirectory() + "/Documents" }
     static var maxDays: Int { Settings.int("store.days") }
     static var maxBytes: Int64 { Int64(Settings.int("store.gb")) * 1_073_741_824 }
     static func ensureDirs() {

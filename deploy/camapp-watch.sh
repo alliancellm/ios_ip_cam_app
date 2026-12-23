@@ -1,7 +1,10 @@
 #!/bin/sh
 # KeepAlive LaunchDaemon bunu çalıştırır; uygulama ölmüşse yeniden açar.
-# DOĞRULA: uiopen (palera1n'de "uikittools" paketi) mevcut ve daemon'dan çağrılabilir olmalı.
+# Gereksinim: palera1n / rootless JB ortamında "uikittools" paketi (uiopen).
+UIOPEN="/var/jb/usr/bin/uiopen"
 while true; do
-  pgrep -x CamApp >/dev/null || /var/jb/usr/bin/uiopen --bundleid com.local.camapp
+  if ! pgrep -x CamApp >/dev/null 2>&1; then
+    [ -x "$UIOPEN" ] && "$UIOPEN" --bundleid com.local.camapp >/dev/null 2>&1
+  fi
   sleep 20
 done

@@ -2,59 +2,109 @@ import Foundation
 import Network
 
 /// Yalnızca loopback (127.0.0.1:8081) dinler; nginx /api/ isteklerini buraya yönlendirir.
-/// DOĞRULA: sandbox'lı uygulamada loopback NWListener'ın çalışması.
 final class ApiServer {
     var onApply: (() -> Void)?
     private var listener: NWListener?
     private let q = DispatchQueue(label: "api", qos: .utility)
+    private var port: UInt16 = 8081
+    private var restartPending = false
 
     func start(port: UInt16 = 8081) {
+        self.port = port
+        q.async { self.listen() }
+    }
+
+    private func listen() {
+        listener?.cancel(); listener = nil
         let p = NWParameters.tcp
         p.requiredInterfaceType = .loopback
         p.allowLocalEndpointReuse = true
-        guard let prt = NWEndpoint.Port(rawValue: port), let l = try? NWListener(using: p, on: prt) else { Log.w("api: listener failed"); return }
-        l.stateUpdateHandler = { Log.w("api state: \($0)") }
+        guard let prt = NWEndpoint.Port(rawValue: port), let l = try? NWListener(using: p, on: prt) else {
+            Log.w("api: listener init failed")
+            scheduleRestart()
+            return
+        }
+        l.stateUpdateHandler = { [weak self] st in
+            Log.w("api state: \(st)")
+            if case .failed = st { self?.scheduleRestart() }
+        }
         l.newConnectionHandler = { [weak self] c in
             guard let s = self else { c.cancel(); return }
-            c.start(queue: s.q); s.read(c, Data())
+            let timeout = DispatchWorkItem { c.cancel() }
+            s.q.asyncAfter(deadline: .now() + 10, execute: timeout)
+            c.start(queue: s.q)
+            s.read(c, Data(), timeout)
         }
-        l.start(queue: q); listener = l
+        l.start(queue: q)
+        listener = l
     }
 
-    private func read(_ c: NWConnection, _ buf: Data) {
+    private func scheduleRestart() {
+        q.async {
+            guard !self.restartPending else { return }
+            self.restartPending = true
+            self.listener?.cancel(); self.listener = nil
+            self.q.asyncAfter(deadline: .now() + 3) { [weak self] in
+                guard let s = self else { return }
+                s.restartPending = false
+                s.listen()
+            }
+        }
+    }
+
+    private func read(_ c: NWConnection, _ buf: Data, _ timeout: DispatchWorkItem) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, err in
-            guard let s = self else { c.cancel(); return }
-            var b = buf; if let d = data { b.append(d) }
-            if err != nil || b.count > 1_000_000 { c.cancel(); return }
+            guard let s = self else { timeout.cancel(); c.cancel(); return }
+            var b = buf
+            if let d = data { b.append(d) }
+            if err != nil || b.count > 1_000_000 { timeout.cancel(); c.cancel(); return }
             if let r = b.range(of: Data("\r\n\r\n".utf8)) {
                 let head = String(decoding: b[b.startIndex..<r.lowerBound], as: UTF8.self)
                 var cl = 0
                 for line in head.components(separatedBy: "\r\n") where line.lowercased().hasPrefix("content-length:") {
-                    cl = Int(line.dropFirst(15).trimmingCharacters(in: .whitespaces)) ?? 0
+                    cl = max(0, Int(line.dropFirst(15).trimmingCharacters(in: .whitespaces)) ?? 0)
                 }
+                if cl > 1_000_000 { timeout.cancel(); c.cancel(); return }
                 let body = Data(b[r.upperBound...])
-                if body.count >= cl { s.respond(c, head, body); return }
+                if body.count >= cl {
+                    let exact = cl > 0 ? Data(body.prefix(cl)) : Data()
+                    s.respond(c, head, exact, timeout)
+                    return
+                }
             }
-            if done { c.cancel(); return }
-            s.read(c, b)
+            if done { timeout.cancel(); c.cancel(); return }
+            s.read(c, b, timeout)
         }
     }
 
-    private func respond(_ c: NWConnection, _ head: String, _ body: Data) {
+    private func respond(_ c: NWConnection, _ head: String, _ body: Data, _ timeout: DispatchWorkItem) {
         let parts = (head.components(separatedBy: "\r\n").first ?? "").split(separator: " ")
-        guard parts.count >= 2 else { c.cancel(); return }
+        guard parts.count >= 2 else { timeout.cancel(); c.cancel(); return }
         let pq = String(parts[1]).split(separator: "?", maxSplits: 1)
         var query = [String: String]()
         if pq.count > 1 {
             for kv in pq[1].split(separator: "&") {
                 let x = kv.split(separator: "=", maxSplits: 1)
-                if x.count == 2 { query[String(x[0])] = String(x[1]).removingPercentEncoding ?? "" }
+                if x.count == 2 {
+                    query[String(x[0])] = String(x[1]).removingPercentEncoding ?? ""
+                }
             }
         }
         let (code, type, out) = route(String(parts[0]), String(pq.first ?? ""), query, body)
-        let h = "HTTP/1.1 \(code) \(code == 200 ? "OK" : "Error")\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(out.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
-        var data = Data(h.utf8); data.append(out)
-        c.send(content: data, completion: .contentProcessed { _ in c.cancel() })
+        let statusText: String
+        switch code {
+        case 200: statusText = "OK"
+        case 400: statusText = "Bad Request"
+        case 404: statusText = "Not Found"
+        default: statusText = "Error"
+        }
+        let h = "HTTP/1.1 \(code) \(statusText)\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(out.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        var data = Data(h.utf8)
+        data.append(out)
+        c.send(content: data, completion: .contentProcessed { _ in
+            timeout.cancel()
+            c.cancel()
+        })
     }
 
     private func json(_ o: Any, _ code: Int = 200) -> (Int, String, Data) {
@@ -62,16 +112,20 @@ final class ApiServer {
     }
 
     private static func safe(_ n: String) -> Bool {
-        !n.contains("/") && n.hasSuffix(".mp4") && !n.hasPrefix("tmp_") && !n.hasPrefix(".")
+        !n.contains("/") && !n.contains("\\") && !n.contains("..")
+            && n.hasSuffix(".mp4") && !n.hasPrefix("tmp_") && !n.hasPrefix(".")
     }
 
     private func recordingNames() -> [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: Config.recDir)) ?? []).filter { ApiServer.safe($0) }.sorted(by: >)
+        ((try? FileManager.default.contentsOfDirectory(atPath: Config.recDir)) ?? [])
+            .filter { ApiServer.safe($0) }
+            .sorted(by: >)
     }
 
     private func route(_ method: String, _ path: String, _ query: [String: String], _ body: Data) -> (Int, String, Data) {
         let fm = FileManager.default
-        let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:]
+        let obj: [String: Any] = body.isEmpty ? [:] : ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:])
+
         switch (method, path) {
         case ("GET", "/api/status"):
             return (200, "application/json", fm.contents(atPath: Config.hlsDir + "/status.json") ?? Data("{}".utf8))
@@ -92,17 +146,9 @@ final class ApiServer {
             return json(secs)
 
         case ("POST", "/api/settings"):
-            var items = [String: Item]()
-            for s in Settings.sections { for i in s.items { items[i.key] = i } }
             var n = 0
             for (k, v) in obj {
-                guard let it = items[k] else { continue }
-                switch it.kind {
-                case .bool: if let b = v as? Bool { Settings.set(k, b); n += 1 }
-                case .int: if let x = v as? Int { Settings.set(k, x); n += 1 }
-                case .text: if let x = v as? String { Settings.set(k, x); n += 1 }
-                case .choice(let o): if let x = v as? String, o.contains(x) { Settings.set(k, x); n += 1 }
-                }
+                if Settings.setValidated(k, v) { n += 1 }
             }
             return json(["saved": n])
 
@@ -111,20 +157,34 @@ final class ApiServer {
             return json(["ok": true])
 
         case ("POST", "/api/reset"):
-            Settings.reset(); return json(["ok": true])
+            Settings.reset()
+            return json(["ok": true])
 
         case ("GET", "/api/log"):
-            let n = min(1000, Int(query["n"] ?? "") ?? 200)
+            let n = max(1, min(1000, Int(query["n"] ?? "") ?? 200))
             let d = fm.contents(atPath: Log.path) ?? Data()
-            let lines = String(decoding: d.suffix(60_000), as: UTF8.self).split(separator: "\n").suffix(n)
+            let slice: Data
+            if d.count > 60_000 {
+                let tail = d.suffix(60_000)
+                if let nl = tail.firstIndex(of: 0x0A) {
+                    slice = Data(tail[tail.index(after: nl)...])
+                } else {
+                    slice = Data(tail)
+                }
+            } else {
+                slice = d
+            }
+            let lines = String(decoding: slice, as: UTF8.self).split(separator: "\n").suffix(n)
             return (200, "text/plain", Data(lines.joined(separator: "\n").utf8))
 
         case ("GET", "/api/recordings"):
-            let limit = min(500, Int(query["limit"] ?? "") ?? 50), off = Int(query["offset"] ?? "") ?? 0
+            let limit = max(1, min(500, Int(query["limit"] ?? "") ?? 50))
+            let off = max(0, Int(query["offset"] ?? "") ?? 0)
             let names = recordingNames()
             let files: [[String: Any]] = names.dropFirst(off).prefix(limit).map { n in
                 let a = try? fm.attributesOfItem(atPath: Config.recDir + "/" + n)
-                return ["name": n, "size": (a?[.size] as? Int64) ?? 0,
+                return ["name": n,
+                        "size": (a?[.size] as? Int64) ?? 0,
                         "mtime": Int(((a?[.modificationDate] as? Date) ?? Date()).timeIntervalSince1970)]
             }
             return json(["total": names.count, "files": files])
@@ -132,11 +192,15 @@ final class ApiServer {
         case ("POST", "/api/recordings/delete"):
             var n = 0
             if let names = obj["names"] as? [String] {
-                for x in names where ApiServer.safe(x) { if (try? fm.removeItem(atPath: Config.recDir + "/" + x)) != nil { n += 1 } }
+                for x in names where ApiServer.safe(x) {
+                    if (try? fm.removeItem(atPath: Config.recDir + "/" + x)) != nil { n += 1 }
+                }
             }
             if let d = obj["olderThanDays"] as? Int, d >= 0 {
                 let cut = StorageManager.cutoffName(days: d)
-                for x in recordingNames() where x < cut { if (try? fm.removeItem(atPath: Config.recDir + "/" + x)) != nil { n += 1 } }
+                for x in recordingNames() where x < cut {
+                    if (try? fm.removeItem(atPath: Config.recDir + "/" + x)) != nil { n += 1 }
+                }
             }
             return json(["deleted": n])
 

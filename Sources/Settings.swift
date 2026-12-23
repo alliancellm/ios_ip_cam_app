@@ -6,6 +6,7 @@ struct Item { let key: String; let title: String; let kind: Kind; let def: Any; 
 enum Settings {
     static let sections: [(title: String, items: [Item])] = [
         ("Kamera", [
+            Item(key: "cam.pos", title: "Kamera yönü", kind: .choice(["front", "back"]), def: "front", note: "front: ön kamera, back: arka kamera. Uygula ile devreye girer."),
             Item(key: "cam.preset", title: "Çözünürlük", kind: .choice(["1080p", "720p", "480p", "288p"]), def: "720p", note: "Uygula ile devreye girer."),
             Item(key: "cam.fps", title: "FPS (1-30)", kind: .int, def: 30, note: "Düşük fps = daha az CPU ve ısı."),
             Item(key: "cam.preview", title: "Ekranda önizleme", kind: .bool, def: true, note: ""),
@@ -29,16 +30,83 @@ enum Settings {
             Item(key: "pwr.idle", title: "Ekran kapanmasın", kind: .bool, def: true, note: ""),
             Item(key: "pwr.thermal", title: "Isınınca 480p15'e düş", kind: .bool, def: true, note: "")])
     ]
+
+    static let bounds: [String: ClosedRange<Int>] = [
+        "cam.fps": 1...30,
+        "cam.previewsec": 0...3600,
+        "cam.watchdog": 5...300,
+        "rec.segsec": 6...3600,
+        "rec.kbps": 100...20000,
+        "rec.keyint": 1...10,
+        "hls.segsec": 1...10,
+        "hls.window": 3...30,
+        "hls.kbps": 100...20000,
+        "store.days": 1...365,
+        "store.gb": 1...1000
+    ]
+
+    static let itemMap: [String: Item] = {
+        var m = [String: Item]()
+        for s in sections { for i in s.items { m[i.key] = i } }
+        return m
+    }()
+
     static let defs: [String: Any] = {
         var d = [String: Any]()
         for s in sections { for i in s.items { d[i.key] = i.def } }
         return d
     }()
-    static func bool(_ k: String) -> Bool { (UserDefaults.standard.object(forKey: k) as? Bool) ?? (defs[k] as? Bool ?? false) }
-    static func int(_ k: String) -> Int { (UserDefaults.standard.object(forKey: k) as? Int) ?? (defs[k] as? Int ?? 0) }
-    static func str(_ k: String) -> String { UserDefaults.standard.string(forKey: k) ?? (defs[k] as? String ?? "") }
-    static func set(_ k: String, _ v: Any) { UserDefaults.standard.set(v, forKey: k) }
-    static func reset() { for k in defs.keys { UserDefaults.standard.removeObject(forKey: k) } }
+
+    static func clamp(_ k: String, _ v: Int) -> Int {
+        guard let r = bounds[k] else { return v }
+        return min(r.upperBound, max(r.lowerBound, v))
+    }
+
+    static func bool(_ k: String) -> Bool {
+        (UserDefaults.standard.object(forKey: k) as? Bool) ?? (defs[k] as? Bool ?? false)
+    }
+
+    static func int(_ k: String) -> Int {
+        let raw = (UserDefaults.standard.object(forKey: k) as? Int) ?? (defs[k] as? Int ?? 0)
+        return clamp(k, raw)
+    }
+
+    static func str(_ k: String) -> String {
+        UserDefaults.standard.string(forKey: k) ?? (defs[k] as? String ?? "")
+    }
+
+    static func set(_ k: String, _ v: Any) {
+        if let x = v as? Int {
+            UserDefaults.standard.set(clamp(k, x), forKey: k)
+        } else {
+            UserDefaults.standard.set(v, forKey: k)
+        }
+    }
+
+    @discardableResult
+    static func setValidated(_ k: String, _ v: Any) -> Bool {
+        guard let it = itemMap[k] else { return false }
+        switch it.kind {
+        case .bool:
+            guard let b = v as? Bool else { return false }
+            set(k, b); return true
+        case .int:
+            if let x = v as? Int { set(k, x); return true }
+            if let s = v as? String, let x = Int(s) { set(k, x); return true }
+            return false
+        case .text:
+            guard let s = v as? String else { return false }
+            set(k, s); return true
+        case .choice(let opts):
+            guard let s = v as? String, opts.contains(s) else { return false }
+            set(k, s); return true
+        }
+    }
+
+    static func reset() {
+        for k in defs.keys { UserDefaults.standard.removeObject(forKey: k) }
+    }
+
     static func display(_ i: Item) -> String {
         switch i.kind { case .int: return "\(int(i.key))"; default: return str(i.key) }
     }

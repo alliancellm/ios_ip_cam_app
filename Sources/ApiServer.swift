@@ -8,6 +8,9 @@ final class ApiServer {
     private let q = DispatchQueue(label: "api", qos: .utility)
     private var port: UInt16 = 8081
     private var restartPending = false
+    private var activeConnections = 0
+    private let maxConnections = 32
+    private let maxBodyBytes = 65_536
 
     func start(port: UInt16 = 8081) {
         self.port = port
@@ -30,10 +33,19 @@ final class ApiServer {
         }
         l.newConnectionHandler = { [weak self] c in
             guard let s = self else { c.cancel(); return }
-            let timeout = DispatchWorkItem { c.cancel() }
+            guard s.activeConnections < s.maxConnections else { c.cancel(); return }
+            s.activeConnections += 1
+            var closed = false
+            let finish: () -> Void = {
+                guard !closed else { return }
+                closed = true
+                s.activeConnections = max(0, s.activeConnections - 1)
+                c.cancel()
+            }
+            let timeout = DispatchWorkItem { finish() }
             s.q.asyncAfter(deadline: .now() + 10, execute: timeout)
             c.start(queue: s.q)
-            s.read(c, Data(), timeout)
+            s.read(c, Data(), timeout, finish)
         }
         l.start(queue: q)
         listener = l
@@ -52,34 +64,36 @@ final class ApiServer {
         }
     }
 
-    private func read(_ c: NWConnection, _ buf: Data, _ timeout: DispatchWorkItem) {
+    private func read(_ c: NWConnection, _ buf: Data, _ timeout: DispatchWorkItem, _ finish: @escaping () -> Void) {
         c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, err in
-            guard let s = self else { timeout.cancel(); c.cancel(); return }
+            guard let s = self else { timeout.cancel(); finish(); return }
             var b = buf
             if let d = data { b.append(d) }
-            if err != nil || b.count > 1_000_000 { timeout.cancel(); c.cancel(); return }
+            if err != nil || b.count > s.maxBodyBytes + 8192 { timeout.cancel(); finish(); return }
             if let r = b.range(of: Data("\r\n\r\n".utf8)) {
                 let head = String(decoding: b[b.startIndex..<r.lowerBound], as: UTF8.self)
                 var cl = 0
                 for line in head.components(separatedBy: "\r\n") where line.lowercased().hasPrefix("content-length:") {
                     cl = max(0, Int(line.dropFirst(15).trimmingCharacters(in: .whitespaces)) ?? 0)
                 }
-                if cl > 1_000_000 { timeout.cancel(); c.cancel(); return }
+                if cl > s.maxBodyBytes { timeout.cancel(); finish(); return }
                 let body = Data(b[r.upperBound...])
                 if body.count >= cl {
                     let exact = cl > 0 ? Data(body.prefix(cl)) : Data()
-                    s.respond(c, head, exact, timeout)
+                    s.respond(c, head, exact, timeout, finish)
                     return
                 }
             }
-            if done { timeout.cancel(); c.cancel(); return }
-            s.read(c, b, timeout)
+            if done { timeout.cancel(); finish(); return }
+            s.read(c, b, timeout, finish)
         }
     }
 
-    private func respond(_ c: NWConnection, _ head: String, _ body: Data, _ timeout: DispatchWorkItem) {
-        let parts = (head.components(separatedBy: "\r\n").first ?? "").split(separator: " ")
-        guard parts.count >= 2 else { timeout.cancel(); c.cancel(); return }
+    private func respond(_ c: NWConnection, _ head: String, _ body: Data, _ timeout: DispatchWorkItem, _ finish: @escaping () -> Void) {
+        let headerLines = head.components(separatedBy: "\r\n")
+        let parts = (headerLines.first ?? "").split(separator: " ")
+        guard parts.count >= 2 else { timeout.cancel(); finish(); return }
+        let method = String(parts[0])
         let pq = String(parts[1]).split(separator: "?", maxSplits: 1)
         var query = [String: String]()
         if pq.count > 1 {
@@ -90,20 +104,28 @@ final class ApiServer {
                 }
             }
         }
-        let (code, type, out) = route(String(parts[0]), String(pq.first ?? ""), query, body)
+        // CSRF mitigation: require application/json Content-Type on state-changing POST requests
+        let contentType = headerLines.dropFirst().first { $0.lowercased().hasPrefix("content-type:") }?.lowercased() ?? ""
+        let (code, type, out): (Int, String, Data)
+        if method == "POST" && !contentType.contains("application/json") {
+            (code, type, out) = json(["error": "unsupported media type"], 415)
+        } else {
+            (code, type, out) = route(method, String(pq.first ?? ""), query, body)
+        }
         let statusText: String
         switch code {
         case 200: statusText = "OK"
         case 400: statusText = "Bad Request"
         case 404: statusText = "Not Found"
+        case 415: statusText = "Unsupported Media Type"
         default: statusText = "Error"
         }
-        let h = "HTTP/1.1 \(code) \(statusText)\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(out.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+        let h = "HTTP/1.1 \(code) \(statusText)\r\nContent-Type: \(type); charset=utf-8\r\nContent-Length: \(out.count)\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
         var data = Data(h.utf8)
         data.append(out)
         c.send(content: data, completion: .contentProcessed { _ in
             timeout.cancel()
-            c.cancel()
+            finish()
         })
     }
 
@@ -112,7 +134,8 @@ final class ApiServer {
     }
 
     private static func safe(_ n: String) -> Bool {
-        !n.contains("/") && !n.contains("\\") && !n.contains("..")
+        !n.isEmpty && n.count <= 128 && !n.contains("\0")
+            && !n.contains("/") && !n.contains("\\") && !n.contains("..")
             && n.hasSuffix(".mp4") && !n.hasPrefix("tmp_") && !n.hasPrefix(".")
     }
 

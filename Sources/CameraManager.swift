@@ -68,6 +68,7 @@ final class CameraManager: NSObject, AVCaptureVideoDataOutputSampleBufferDelegat
         t.schedule(deadline: .now() + 5, repeating: 5)
         t.setEventHandler { [weak self] in
             guard let s = self else { return }
+            guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else { return }
             let now = ProcessInfo.processInfo.systemUptime
             s.lock.lock()
             let sinceFrame = now - s._lastFrameUptime

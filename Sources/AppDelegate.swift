@@ -42,7 +42,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         vc.view.addSubview(stat)
 
         let gear = UIButton(type: .system)
-        gear.setTitle("⚙ Ayarlar", for: .normal)
+        gear.setTitle("⚙ Settings", for: .normal)
         gear.backgroundColor = UIColor(white: 0.2, alpha: 0.8)
         gear.layer.cornerRadius = 8
         gear.frame = CGRect(x: vc.view.bounds.width - 120, y: vc.view.bounds.height - 70, width: 110, height: 44)

@@ -5,30 +5,30 @@ struct Item { let key: String; let title: String; let kind: Kind; let def: Any; 
 
 enum Settings {
     static let sections: [(title: String, items: [Item])] = [
-        ("Kamera", [
-            Item(key: "cam.pos", title: "Kamera yönü", kind: .choice(["front", "back"]), def: "front", note: "front: ön kamera, back: arka kamera. Uygula ile devreye girer."),
-            Item(key: "cam.preset", title: "Çözünürlük", kind: .choice(["1080p", "720p", "480p", "288p"]), def: "720p", note: "Uygula ile devreye girer."),
-            Item(key: "cam.fps", title: "FPS (1-30)", kind: .int, def: 30, note: "Düşük fps = daha az CPU ve ısı."),
-            Item(key: "cam.preview", title: "Ekranda önizleme", kind: .bool, def: true, note: ""),
-            Item(key: "cam.previewsec", title: "Önizleme otomatik gizlenme (sn, 0=hiç)", kind: .int, def: 30, note: "Gizlenince GPU yükü düşer; dokununca geri gelir."),
-            Item(key: "cam.watchdog", title: "Watchdog (sn, min 5)", kind: .int, def: 30, note: "Bu süre kare gelmezse oturum yeniden kurulur.")]),
-        ("Kayıt ve yayın", [
-            Item(key: "rec.enabled", title: "MP4 kayıt", kind: .bool, def: true, note: ""),
-            Item(key: "rec.mode", title: "Kayıt modu", kind: .choice(["shared", "separate"]), def: "shared", note: "shared: HLS kodlayıcısını paylaşır (yarı yük). separate: ayrı kodlayıcı."),
-            Item(key: "rec.segsec", title: "Kayıt parça süresi (sn)", kind: .int, def: 60, note: "shared modda HLS segment katına yuvarlanır."),
-            Item(key: "rec.kbps", title: "Kayıt bitrate (kbps, separate)", kind: .int, def: 1200, note: ""),
-            Item(key: "rec.keyint", title: "Keyframe aralığı (sn, separate)", kind: .int, def: 2, note: ""),
-            Item(key: "hls.enabled", title: "Canlı HLS yayını", kind: .bool, def: true, note: ""),
-            Item(key: "hls.segsec", title: "HLS segment süresi (sn)", kind: .int, def: 2, note: ""),
-            Item(key: "hls.window", title: "HLS pencere (segment, min 3)", kind: .int, def: 6, note: ""),
-            Item(key: "hls.kbps", title: "HLS/shared kayıt bitrate (kbps)", kind: .int, def: 1200, note: "")]),
-        ("Depolama", [
-            Item(key: "store.days", title: "Saklama (gün)", kind: .int, def: 7, note: ""),
-            Item(key: "store.gb", title: "Azami boyut (GB)", kind: .int, def: 20, note: "")]),
-        ("Enerji ve dayanıklılık", [
-            Item(key: "pwr.dim", title: "Ekran parlaklığını 0 yap", kind: .bool, def: true, note: "Ekrana dokununca 20 sn geri gelir."),
-            Item(key: "pwr.idle", title: "Ekran kapanmasın", kind: .bool, def: true, note: ""),
-            Item(key: "pwr.thermal", title: "Isınınca 480p15'e düş", kind: .bool, def: true, note: "")])
+        ("Camera", [
+            Item(key: "cam.pos", title: "Camera position", kind: .choice(["front", "back"]), def: "front", note: "front: front camera, back: rear camera. Takes effect on Apply."),
+            Item(key: "cam.preset", title: "Resolution", kind: .choice(["1080p", "720p", "480p", "288p"]), def: "720p", note: "Takes effect on Apply."),
+            Item(key: "cam.fps", title: "FPS (1-30)", kind: .int, def: 30, note: "Lower FPS = less CPU and heat."),
+            Item(key: "cam.preview", title: "On-screen preview", kind: .bool, def: true, note: ""),
+            Item(key: "cam.previewsec", title: "Auto-hide preview (sec, 0=never)", kind: .int, def: 30, note: "Hiding reduces GPU load; tap screen to restore."),
+            Item(key: "cam.watchdog", title: "Watchdog (sec, min 5)", kind: .int, def: 30, note: "Rebuilds capture session if no frames arrive within this period.")]),
+        ("Recording & Streaming", [
+            Item(key: "rec.enabled", title: "MP4 recording", kind: .bool, def: true, note: ""),
+            Item(key: "rec.mode", title: "Recording mode", kind: .choice(["shared", "separate"]), def: "shared", note: "shared: reuses HLS encoder (~half load). separate: dedicated encoder."),
+            Item(key: "rec.segsec", title: "Recording segment length (sec)", kind: .int, def: 60, note: "In shared mode, rounds to a multiple of HLS segment duration."),
+            Item(key: "rec.kbps", title: "Recording bitrate (kbps, separate)", kind: .int, def: 1200, note: ""),
+            Item(key: "rec.keyint", title: "Keyframe interval (sec, separate)", kind: .int, def: 2, note: ""),
+            Item(key: "hls.enabled", title: "Live HLS stream", kind: .bool, def: true, note: ""),
+            Item(key: "hls.segsec", title: "HLS segment duration (sec)", kind: .int, def: 2, note: ""),
+            Item(key: "hls.window", title: "HLS window (segments, min 3)", kind: .int, def: 6, note: ""),
+            Item(key: "hls.kbps", title: "HLS / shared recording bitrate (kbps)", kind: .int, def: 1200, note: "")]),
+        ("Storage", [
+            Item(key: "store.days", title: "Retention (days)", kind: .int, def: 7, note: ""),
+            Item(key: "store.gb", title: "Max storage (GB)", kind: .int, def: 20, note: "")]),
+        ("Power & Reliability", [
+            Item(key: "pwr.dim", title: "Set screen brightness to 0", kind: .bool, def: true, note: "Tap screen to restore for 20s."),
+            Item(key: "pwr.idle", title: "Keep screen awake", kind: .bool, def: true, note: ""),
+            Item(key: "pwr.thermal", title: "Throttle to 480p15 when hot", kind: .bool, def: true, note: "")])
     ]
 
     static let bounds: [String: ClosedRange<Int>] = [

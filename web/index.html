@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Kamera Paneli</title>
+<title>CamApp Dashboard</title>
 <style>
 :root{color-scheme:dark;--bg:#0f1115;--card:#181b21;--line:#2a2f38;--tx:#e6e8ec;--mut:#8b93a1;--ac:#4c9aff}
 *{box-sizing:border-box}
@@ -40,9 +40,9 @@ h3{margin:18px 0 4px;color:var(--mut);font-size:12px;text-transform:uppercase}
 <header>
   <div id="chips"></div>
   <nav id="tabs">
-    <button data-t="live">Canlı</button>
-    <button data-t="rec">Kayıtlar</button>
-    <button data-t="set">Ayarlar</button>
+    <button data-t="live">Live</button>
+    <button data-t="rec">Recordings</button>
+    <button data-t="set">Settings</button>
     <button data-t="log">Log</button>
   </nav>
 </header>
@@ -55,10 +55,10 @@ h3{margin:18px 0 4px;color:var(--mut);font-size:12px;text-transform:uppercase}
     <video id="pv" controls playsinline style="max-height:40vh"></video>
     <div id="pv-name"></div>
     <div class="bar">
-      <button class="b" id="rec-ref">Yenile</button>
-      <button class="b d" id="delsel">Seçilileri sil</button>
-      <span><input id="days" type="number" min="0" value="7" style="width:60px"> günden eskileri</span>
-      <button class="b d" id="delold">Sil</button>
+      <button class="b" id="rec-ref">Refresh</button>
+      <button class="b d" id="delsel">Delete selected</button>
+      <span>Older than <input id="days" type="number" min="0" value="7" style="width:60px"> days</span>
+      <button class="b d" id="delold">Delete</button>
     </div>
     <div id="list"></div>
     <div class="bar">
@@ -70,13 +70,13 @@ h3{margin:18px 0 4px;color:var(--mut);font-size:12px;text-transform:uppercase}
   <section id="t-set" hidden>
     <div id="form"></div>
     <div class="bar">
-      <button class="b" id="save">Kaydet</button>
-      <button class="b p" id="apply">Kaydet ve uygula</button>
-      <button class="b d" id="reset">Varsayılanlar</button>
+      <button class="b" id="save">Save</button>
+      <button class="b p" id="apply">Save & Apply</button>
+      <button class="b d" id="reset">Defaults</button>
     </div>
   </section>
   <section id="t-log" hidden>
-    <div class="bar"><button class="b" id="log-ref">Yenile</button></div>
+    <div class="bar"><button class="b" id="log-ref">Refresh</button></div>
     <pre id="log"></pre>
   </section>
 </main>
@@ -121,7 +121,7 @@ function startLive() {
       retryTimer = setTimeout(() => { if (tab === 'live' && !document.hidden) startLive(); }, 3000);
     });
   } else {
-    $('#sys').textContent = 'Bu tarayıcıda canlı HLS için /var/jb/var/www/hls.min.js gereklidir (Safari yerleşik oynatır).';
+    $('#sys').textContent = 'Live HLS in this browser requires /var/jb/var/www/hls.min.js (Safari plays HLS natively).';
   }
 }
 
@@ -142,21 +142,21 @@ async function status() {
   try {
     const s = await api('status');
     const ok = Date.now() / 1000 - s.ts < 20 && s.live;
-    const batt = s.batteryLevel >= 0 ? `pil %${s.batteryLevel} ${s.batteryState}` : `pil ${s.batteryState}`;
+    const batt = s.batteryLevel >= 0 ? `battery ${s.batteryLevel}% ${s.batteryState}` : `battery ${s.batteryState}`;
     $('#chips').innerHTML =
-      chip(ok ? 'CANLI' : 'ÇEVRİMDIŞI', ok ? 'ok' : 'bad') +
-      chip(s.recording ? '● kayıt' : 'kayıt yok', s.recording ? 'ok' : 'bad') +
+      chip(ok ? 'LIVE' : 'OFFLINE', ok ? 'ok' : 'bad') +
+      chip(s.recording ? '● REC' : 'no rec', s.recording ? 'ok' : 'bad') +
       chip(`${s.fps} fps`) +
       chip(`${s.hlsKbps} kbps`) +
       chip(s.profile) +
       chip(batt) +
-      chip(`ısı ${s.thermal}`, /serious|critical/.test(s.thermal) ? 'bad' : '') +
-      chip(`disk %${s.diskFreePct} boş`, s.diskFreePct < 10 ? 'bad' : '') +
-      (s.drops > 0 ? chip(`drop ${s.drops}`) : '') +
+      chip(`thermal ${s.thermal}`, /serious|critical/.test(s.thermal) ? 'bad' : '') +
+      chip(`disk ${s.diskFreePct}% free`, s.diskFreePct < 10 ? 'bad' : '') +
+      (s.drops > 0 ? chip(`drops ${s.drops}`) : '') +
       (s.lastError ? chip(s.lastError, 'bad') : '');
-    $('#sys').textContent = `mod: ${s.recMode} • dosya: ${s.currentFile || '-'} • ${s.updated}`;
+    $('#sys').textContent = `mode: ${s.recMode} • file: ${s.currentFile || '-'} • ${s.updated}`;
   } catch (e) {
-    $('#chips').innerHTML = chip('API yok', 'bad');
+    $('#chips').innerHTML = chip('API unavailable', 'bad');
   } finally {
     statusBusy = false;
   }
@@ -172,13 +172,13 @@ async function loadRec() {
     const r = await api(`recordings?limit=50&offset=${off}`);
     $('#list').innerHTML = r.files.map(f => {
       const fn = esc(f.name);
-      return `<label class="row"><input type="checkbox" value="${fn}"><span class="n">${esc(fmt(f.name))}</span><span>${(f.size / 1048576).toFixed(1)} MB</span><a href="#" data-p="${fn}">oynat</a><a href="/recordings/${encodeURIComponent(f.name)}" download>indir</a></label>`;
-    }).join('') || '<p>Kayıt yok</p>';
+      return `<label class="row"><input type="checkbox" value="${fn}"><span class="n">${esc(fmt(f.name))}</span><span>${(f.size / 1048576).toFixed(1)} MB</span><a href="#" data-p="${fn}">play</a><a href="/recordings/${encodeURIComponent(f.name)}" download>download</a></label>`;
+    }).join('') || '<p>No recordings</p>';
     $('#pg').textContent = `${r.total ? off + 1 : 0}–${Math.min(off + 50, r.total)} / ${r.total}`;
     $('#prev').disabled = off === 0;
     $('#next').disabled = off + 50 >= r.total;
   } catch (e) {
-    toast('Kayıtlar yüklenemedi: ' + e.message);
+    toast('Failed to load recordings: ' + e.message);
   }
 }
 
@@ -189,7 +189,7 @@ $('#list').onclick = e => {
     const p = $('#pv');
     p.src = '/recordings/' + encodeURIComponent(n);
     p.play().catch(() => {});
-    $('#pv-name').textContent = 'Oynatılıyor: ' + fmt(n);
+    $('#pv-name').textContent = 'Playing: ' + fmt(n);
     scrollTo(0, 0);
   }
 };
@@ -198,22 +198,22 @@ $('#prev').onclick = () => { off = Math.max(0, off - 50); loadRec(); };
 $('#next').onclick = () => { off += 50; loadRec(); };
 $('#delsel').onclick = async () => {
   const names = [...$$('#list input:checked')].map(i => i.value);
-  if (!names.length || !confirm(names.length + ' kayıt silinsin mi?')) return;
+  if (!names.length || !confirm(`Delete ${names.length} selected recording(s)?`)) return;
   try {
     const r = await post('recordings/delete', { names });
-    toast(r.deleted + ' silindi');
+    toast(`Deleted ${r.deleted}`);
     loadRec();
-  } catch (e) { toast('Silme hatası: ' + e.message); }
+  } catch (e) { toast('Delete error: ' + e.message); }
 };
 $('#delold').onclick = async () => {
   const d = parseInt($('#days').value, 10);
-  if (isNaN(d) || d < 0) { toast('Geçerli bir gün sayısı girin'); return; }
-  if (!confirm(d + ' günden eski tüm kayıtlar silinsin mi?')) return;
+  if (isNaN(d) || d < 0) { toast('Enter a valid number of days'); return; }
+  if (!confirm(`Delete all recordings older than ${d} day(s)?`)) return;
   try {
     const r = await post('recordings/delete', { olderThanDays: d });
-    toast(r.deleted + ' silindi');
+    toast(`Deleted ${r.deleted}`);
     off = 0; loadRec();
-  } catch (e) { toast('Silme hatası: ' + e.message); }
+  } catch (e) { toast('Delete error: ' + e.message); }
 };
 
 async function loadSet() {
@@ -228,7 +228,7 @@ async function loadSet() {
       return `<label class="set"><span>${esc(i.title)}<small>${esc(i.note || '')}</small></span>${c}</label>`;
     }).join('')).join('');
   } catch (e) {
-    toast('Ayarlar yüklenemedi: ' + e.message);
+    toast('Failed to load settings: ' + e.message);
   }
 }
 
@@ -246,17 +246,17 @@ const collect = () => {
 };
 
 $('#save').onclick = async () => {
-  try { await post('settings', collect()); await loadSet(); toast('Kaydedildi'); }
-  catch (e) { toast('Kaydetme hatası: ' + e.message); }
+  try { await post('settings', collect()); await loadSet(); toast('Saved'); }
+  catch (e) { toast('Save error: ' + e.message); }
 };
 $('#apply').onclick = async () => {
-  try { await post('settings', collect()); await post('apply'); await loadSet(); toast('Uygulandı, kamera yeniden başlıyor'); }
-  catch (e) { toast('Uygulama hatası: ' + e.message); }
+  try { await post('settings', collect()); await post('apply'); await loadSet(); toast('Applied, restarting camera'); }
+  catch (e) { toast('Apply error: ' + e.message); }
 };
 $('#reset').onclick = async () => {
-  if (!confirm('Tüm ayarlar varsayılana dönsün mü?')) return;
-  try { await post('reset'); await loadSet(); toast('Varsayılanlara dönüldü'); }
-  catch (e) { toast('Sıfırlama hatası: ' + e.message); }
+  if (!confirm('Reset all settings to defaults?')) return;
+  try { await post('reset'); await loadSet(); toast('Reset to defaults'); }
+  catch (e) { toast('Reset error: ' + e.message); }
 };
 
 async function loadLog() {
@@ -266,7 +266,7 @@ async function loadLog() {
     p.textContent = t;
     if (end) p.scrollTop = p.scrollHeight;
   } catch (e) {
-    toast('Log yüklenemedi: ' + e.message);
+    toast('Failed to load log: ' + e.message);
   }
 }
 $('#log-ref').onclick = () => loadLog();

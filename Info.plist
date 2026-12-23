@@ -13,5 +13,5 @@
 <key>UIDeviceFamily</key><array><integer>1</integer></array>
 <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
 <key>UILaunchScreen</key><dict/>
-<key>NSCameraUsageDescription</key><string>Ev güvenlik kamerası</string>
+<key>NSCameraUsageDescription</key><string>Home security camera</string>
 </dict></plist>

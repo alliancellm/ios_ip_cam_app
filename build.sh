@@ -1,6 +1,6 @@
 #!/bin/bash
-# Mac'te veya GitHub Actions macos-latest üzerinde çalıştır.
-# Gerekli: Xcode, ldid (brew install ldid)
+# Run on macOS or GitHub Actions macos-latest.
+# Requirements: Xcode, ldid (brew install ldid)
 set -euo pipefail
 
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -18,9 +18,9 @@ xcrun --sdk iphoneos swiftc \
 cp Info.plist build/CamApp.app/Info.plist
 ldid -Cadhoc -Sentitlements.plist build/CamApp.app/CamApp
 
-# TrollStore / JB için IPA paketi:
+# Build IPA package for TrollStore / jailbreak:
 mkdir -p build/Payload
 cp -R build/CamApp.app build/Payload/
 (cd build && zip -qry CamApp.ipa Payload)
 
-echo "OK: build/CamApp.app ve build/CamApp.ipa"
+echo "OK: build/CamApp.app and build/CamApp.ipa"

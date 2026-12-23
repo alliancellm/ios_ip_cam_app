@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// Yalnızca loopback (127.0.0.1:8081) dinler; nginx /api/ isteklerini buraya yönlendirir.
+/// Listens only on loopback (127.0.0.1:8081); nginx reverse-proxies /api/ requests here.
 final class ApiServer {
     var onApply: (() -> Void)?
     private var listener: NWListener?

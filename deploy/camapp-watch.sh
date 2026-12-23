@@ -1,6 +1,6 @@
 #!/bin/sh
-# KeepAlive LaunchDaemon bunu çalıştırır; uygulama ölmüşse yeniden açar.
-# Gereksinim: palera1n / rootless JB ortamında "uikittools" paketi (uiopen).
+# Run by a KeepAlive LaunchDaemon; relaunches the app if it exits.
+# Requirement: "uikittools" package (uiopen) on palera1n / rootless JB.
 UIOPEN="/var/jb/usr/bin/uiopen"
 while true; do
   if ! pgrep -x CamApp >/dev/null 2>&1; then

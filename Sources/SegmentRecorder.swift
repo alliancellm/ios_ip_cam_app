@@ -96,7 +96,7 @@ final class SegmentRecorder {
 
         do {
             let wr = try AVAssetWriter(outputURL: tmp, fileType: .mp4)
-            wr.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 1) // çökmede kurtarılabilir
+            wr.movieFragmentInterval = CMTime(seconds: 10, preferredTimescale: 1) // crash-recoverable fragments
             let settings: [String: Any] = [
                 AVVideoCodecKey: AVVideoCodecType.h264,
                 AVVideoWidthKey: w,

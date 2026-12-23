@@ -1,7 +1,7 @@
 import Foundation
 
-/// HLS kodlayıcısının ürettiği fMP4 parçalarını (init + media) arka arkaya yazarak MP4 kaydı yapar.
-/// Tek kodlayıcı = yaklaşık yarı CPU/enerji. Tüm yazma çağrıları HLSWriter kuyruğundan gelir.
+/// Writes fMP4 fragments (init + media) produced by HLSWriter sequentially into MP4 recordings.
+/// Single encoder = roughly half the CPU/power usage. All write calls come from HLSWriter's queue.
 final class FragmentRecorder {
     private let lock = NSLock()
     private var initData: Data?

@@ -9,8 +9,8 @@ final class SettingsViewController: UITableViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Ayarlar"
-        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Kapat", style: .done, target: self, action: #selector(close))
+        title = "Settings"
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "Close", style: .done, target: self, action: #selector(close))
     }
 
     override func viewDidDisappear(_ animated: Bool) {
@@ -29,14 +29,14 @@ final class SettingsViewController: UITableViewController {
     }
 
     override func tableView(_ tv: UITableView, titleForHeaderInSection s: Int) -> String? {
-        s < Settings.sections.count ? Settings.sections[s].title : "Eylemler"
+        s < Settings.sections.count ? Settings.sections[s].title : "Actions"
     }
 
     override func tableView(_ tv: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
         let c = UITableViewCell(style: .value1, reuseIdentifier: nil)
         c.textLabel?.numberOfLines = 0
         if ip.section == Settings.sections.count {
-            c.textLabel?.text = ["Uygula (kamera ve kayıtları yeniden başlat)", "Varsayılanlara dön", "Log'u göster"][ip.row]
+            c.textLabel?.text = ["Apply (restart camera & recording)", "Reset to defaults", "View log"][ip.row]
             c.textLabel?.textColor = .systemBlue
             return c
         }
@@ -66,7 +66,7 @@ final class SettingsViewController: UITableViewController {
             switch ip.row {
             case 0:
                 onApply?()
-                info("Uygulandı", "Kamera ve kayıtlar yeniden başlatıldı.")
+                info("Applied", "Camera and recording have been restarted.")
             case 1:
                 Settings.reset()
                 tv.reloadData()
@@ -86,7 +86,7 @@ final class SettingsViewController: UITableViewController {
                     tv.reloadRows(at: [ip], with: .none)
                 })
             }
-            a.addAction(UIAlertAction(title: "İptal", style: .cancel))
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             if let pop = a.popoverPresentationController, let cell = tv.cellForRow(at: ip) {
                 pop.sourceView = cell
                 pop.sourceRect = cell.bounds
@@ -98,7 +98,7 @@ final class SettingsViewController: UITableViewController {
                 f.text = Settings.display(it)
                 if case .int = it.kind { f.keyboardType = .numberPad }
             }
-            a.addAction(UIAlertAction(title: "Kaydet", style: .default) { _ in
+            a.addAction(UIAlertAction(title: "Save", style: .default) { _ in
                 let t = a.textFields?.first?.text ?? ""
                 if case .int = it.kind {
                     if let n = Int(t) { Settings.set(it.key, n) }
@@ -107,14 +107,14 @@ final class SettingsViewController: UITableViewController {
                 }
                 tv.reloadRows(at: [ip], with: .none)
             })
-            a.addAction(UIAlertAction(title: "İptal", style: .cancel))
+            a.addAction(UIAlertAction(title: "Cancel", style: .cancel))
             present(a, animated: true)
         }
     }
 
     private func info(_ t: String, _ m: String) {
         let a = UIAlertController(title: t, message: m, preferredStyle: .alert)
-        a.addAction(UIAlertAction(title: "Tamam", style: .default))
+        a.addAction(UIAlertAction(title: "OK", style: .default))
         present(a, animated: true)
     }
 

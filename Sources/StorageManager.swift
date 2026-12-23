@@ -7,7 +7,7 @@ final class StorageManager {
     func start() {
         q.async { self.recoverStaleTmp() }
         let t = DispatchSource.makeTimerSource(queue: q)
-        t.schedule(deadline: .now() + 30, repeating: 900) // 15 dk
+        t.schedule(deadline: .now() + 30, repeating: 900) // 15 min
         t.setEventHandler { [weak self] in self?.cleanup() }
         t.resume()
         timer = t
@@ -18,12 +18,12 @@ final class StorageManager {
         return ((a?[.systemFreeSize] as? Int64) ?? 0, max(1, (a?[.systemSize] as? Int64) ?? 1))
     }
 
-    /// Dosya adları cam_yyyyMMdd_HHmmss olduğundan alfabetik sıra = kronolojik sıra; yaş için stat gerekmez.
+    /// Filenames follow cam_yyyyMMdd_HHmmss, so lexicographical order equals chronological order (no stat needed).
     static func cutoffName(days: Int) -> String {
         "cam_" + DateFmt.fileStamp(Date().addingTimeInterval(-Double(max(0, days)) * 86400))
     }
 
-    // Çökme/kapanma sonrası kalan tmp_ dosyaları (fMP4 olduğundan kısmen oynatılabilir) kurtarılır; boşsa silinir.
+    // Recover stale tmp_ files left behind after a crash (partially playable fMP4); delete if empty.
     private func recoverStaleTmp() {
         let fm = FileManager.default
         for f in (try? fm.contentsOfDirectory(atPath: Config.recDir)) ?? [] where f.hasPrefix("tmp_") && f.hasSuffix(".mp4") {
